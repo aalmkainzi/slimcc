@@ -5442,13 +5442,19 @@ static Node *generic_selection(Token **rest, Token *tok) {
   Token *start = tok;
   tok = skip_tk(tok, TK_LPAREN);
 
+  bool assign_generic = false;
+  Node *ctrl;
   Type *t1;
   if (is_typename(tok)) {
     t1 = typename(&tok, tok);
   } else {
-    Node *ctrl = assign(&tok, tok);
-    add_type(ctrl);
-    t1 = unqual(ptr_decay(ctrl->ty));
+    if (tok->kind == TK_EQ) {
+      tok = tok->next;
+      assign_generic = true;
+    }
+    ctrl = assign(&tok, tok);
+    ptr_convert(&ctrl);
+    t1 = unqual(ctrl->ty);
   }
   Node *ret = NULL;
   Node *def = NULL;
@@ -5474,19 +5480,30 @@ static Node *generic_selection(Token **rest, Token *tok) {
     Type *t2 = declarator2(&tok, tok, basety, NULL);
     declarator3(basety, t2, true, false);
 
-    for (int32_t i = 0; i < types.len; i++)
-      if (is_compatible2(types.data[i], t2))
-        error_tok(ty_tok, "'_Generic' association compatible with a previous type");
+    if (!assign_generic) {
+      for (int32_t i = 0; i < types.len; i++)
+        if (is_compatible2(types.data[i], t2))
+          error_tok(ty_tok, "'_Generic' association compatible with a previous type");
 
-    if (types.len == types.cap)
-      GrowArr(types.data, &types.cap);
-    types.data[types.len++] = t2;
+      if (types.len == types.cap)
+        GrowArr(types.data, &types.cap);
+      types.data[types.len++] = t2;
+    }
 
     Node *node = assign(&tok, skip_tk(tok, TK_COLON));
-    if (is_compatible2(t1, t2)) {
-      if (ret)
-        internal_error();
-      ret = node;
+    if (assign_generic) {
+      if (is_assignable(t2, ctrl)) {
+        if (ret)
+          error_tok(ty_tok, "'_Generic' controlling expression assignable to a previous type");
+        else
+          ret = node;
+      }
+    } else {
+      if (is_compatible2(t1, t2)) {
+        if (ret)
+          internal_error();
+        ret = node;
+      }
     }
   }
 
@@ -5494,8 +5511,12 @@ static Node *generic_selection(Token **rest, Token *tok) {
 
   if (ret)
     return ret;
-  if (!def)
-    error_tok(start, "controlling type not compatible with any association type");
+  if (!def) {
+    if (assign_generic)
+      error_tok(start, "controlling expression not assignable with any association type");
+    else
+      error_tok(start, "controlling type not compatible with any association type");
+  }
   return def;
 }
 

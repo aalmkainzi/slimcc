@@ -656,6 +656,58 @@ Node *assign_cast(Type *to_ty, Node *expr) {
   return new_cast(expr, to_ty);
 }
 
+bool is_assignable(Type *to_ty, Node *expr) {
+  add_type(expr);
+
+  to_ty = unqual(to_ty);
+  Type *from_ty = unqual(expr->ty);
+
+  if (is_compatible(to_ty, from_ty))
+    return true;
+
+  if (is_numeric(to_ty) && is_numeric(from_ty))
+    return true;
+
+  if (is_ptr(to_ty)) {
+    if (is_null_ptr_constant(expr))
+      return true;
+    else if (to_ty->kind == TY_NULLPTR)
+      return false;
+
+    if (to_ty->base->kind == TY_FUNC)
+      return false;
+
+    if (is_ptr(from_ty)) {
+      Type *l = to_ty->base;
+      Type *r = from_ty->base;
+
+      // should have passed the is_compatible check
+      if (r->kind == TY_FUNC)
+        return false;
+
+      QualMask lq = get_elem(l)->qual;
+      QualMask rq = get_elem(r)->qual;
+
+      // lhs missing quals that are in rhs
+      if (rq & ~lq & (Q_CONST | Q_VOLATILE | Q_RESTRICT))
+        return false;
+
+      // ignoring non atomic quals, `void *` is assignable from/to any object pointer
+      // unless it's `_Atomic void *`
+      if ((l->kind == TY_VOID && !(lq & Q_ATOMIC)) ||
+        (r->kind == TY_VOID && !(rq & Q_ATOMIC)))
+        return true;
+
+      return (lq & Q_ATOMIC) == (rq & Q_ATOMIC) && is_compatible(l, r);
+    }
+  }
+
+  if (to_ty->kind == TY_BOOL && is_ptr(from_ty))
+    return true;
+
+  return false;
+}
+
 static int int_rank(Type *t) {
   switch (t->kind) {
   case TY_BITINT:

@@ -1048,6 +1048,7 @@ bool is_redundant_cast(Node *expr, Type *ty);
 bool is_compatible(Type *t1, Type *t2);
 bool is_compatible2(Type *t1, Type *t2);
 bool is_record_compat(Type *t1, Type *t2, bool is_redecl);
+bool is_assignable(Type *to_ty, Node *expr);
 bool is_null_ptr_constant(Node *node);
 bool is_ptr(Type *ty);
 int next_pow_of_two(int val);
