@@ -5443,6 +5443,9 @@ static Node *generic_selection(Token **rest, Token *tok) {
   tok = skip_tk(tok, TK_LPAREN);
 
   bool assign_generic = false;
+  bool assign_generic_found_exact_match = false;
+  bool multiple_assignables = false;
+
   Node *ctrl;
   Type *t1;
   if (is_typename(tok)) {
@@ -5492,9 +5495,15 @@ static Node *generic_selection(Token **rest, Token *tok) {
 
     Node *node = assign(&tok, skip_tk(tok, TK_COLON));
     if (assign_generic) {
-      if (is_assignable(t2, ctrl)) {
+      if (is_compatible2(t1, t2)) {
+        if (ret && assign_generic_found_exact_match)
+          error_tok(ty_tok, "'_Generic' association compatible with a previous type");
+        ret = node;
+        assign_generic_found_exact_match = true;
+      }
+      else if (!assign_generic_found_exact_match && is_assignable(t2, ctrl)) {
         if (ret)
-          error_tok(ty_tok, "'_Generic' controlling expression assignable to a previous type");
+          multiple_assignables = true;
         else
           ret = node;
       }
@@ -5508,6 +5517,9 @@ static Node *generic_selection(Token **rest, Token *tok) {
   }
 
   free(types.data);
+
+  if (multiple_assignables && !assign_generic_found_exact_match)
+    error_tok(tok, "'_Generic' controlling expression assignable to a previous type");
 
   if (ret)
     return ret;
