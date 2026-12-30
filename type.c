@@ -656,11 +656,9 @@ Node *assign_cast(Type *to_ty, Node *expr) {
   return new_cast(expr, to_ty);
 }
 
-bool is_assignable(Type *to_ty, Node *expr) {
-  add_type(expr);
-
+bool is_assignable(Type *to_ty, Type *from_ty) {
   to_ty = unqual(to_ty);
-  Type *from_ty = unqual(expr->ty);
+  from_ty = unqual(from_ty);
 
   if (is_compatible(to_ty, from_ty))
     return true;
@@ -669,10 +667,13 @@ bool is_assignable(Type *to_ty, Node *expr) {
     return true;
 
   if (is_ptr(to_ty)) {
-    if (is_null_ptr_constant(expr))
+    if (to_ty->kind == TY_NULLPTR) {
+      if (from_ty->kind != TY_NULLPTR)
+        return false;
       return true;
-    else if (to_ty->kind == TY_NULLPTR)
-      return false;
+    }
+    if (from_ty->kind == TY_NULLPTR)
+      return true;
 
     if (to_ty->base->kind == TY_FUNC)
       return false;
@@ -681,7 +682,6 @@ bool is_assignable(Type *to_ty, Node *expr) {
       Type *l = to_ty->base;
       Type *r = from_ty->base;
 
-      // should have passed the is_compatible check
       if (r->kind == TY_FUNC)
         return false;
 

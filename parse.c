@@ -5442,22 +5442,15 @@ static Node *generic_selection(Token **rest, Token *tok) {
   Token *start = tok;
   tok = skip_tk(tok, TK_LPAREN);
 
-  bool assign_generic = false;
-  bool assign_generic_found_exact_match = false;
-  bool multiple_assignables = false;
+  bool assign_generic = consume_tk(&tok, tok, TK_EQ);
 
-  Node *ctrl;
   Type *t1;
   if (is_typename(tok)) {
     t1 = typename(&tok, tok);
   } else {
-    if (tok->kind == TK_EQ) {
-      tok = tok->next;
-      assign_generic = true;
-    }
-    ctrl = assign(&tok, tok);
-    ptr_convert(&ctrl);
-    t1 = unqual(ctrl->ty);
+    Node *ctrl = assign(&tok, tok);
+    add_type(ctrl);
+    t1 = unqual(ptr_decay(ctrl->ty));
   }
   Node *ret = NULL;
   Node *def = NULL;
@@ -5483,52 +5476,38 @@ static Node *generic_selection(Token **rest, Token *tok) {
     Type *t2 = declarator2(&tok, tok, basety, NULL);
     declarator3(basety, t2, true, false);
 
-    if (!assign_generic) {
+    if (assign_generic) {
+      if (is_array(t2) || t2->kind == TY_FUNC)
+        error_tok(ty_tok, "type is not assignable");
+
+      for (int32_t i = 0; i < types.len; i++)
+        if (is_assignable(types.data[i], t2))
+          error_tok(ty_tok, "'_Generic' association assignable to a previous type");
+    }
+    else {
       for (int32_t i = 0; i < types.len; i++)
         if (is_compatible2(types.data[i], t2))
           error_tok(ty_tok, "'_Generic' association compatible with a previous type");
-
-      if (types.len == types.cap)
-        GrowArr(types.data, &types.cap);
-      types.data[types.len++] = t2;
     }
 
+    if (types.len == types.cap)
+      GrowArr(types.data, &types.cap);
+    types.data[types.len++] = t2;
+
     Node *node = assign(&tok, skip_tk(tok, TK_COLON));
-    if (assign_generic) {
-      if (is_compatible2(t1, t2)) {
-        if (ret && assign_generic_found_exact_match)
-          error_tok(ty_tok, "'_Generic' association compatible with a previous type");
-        ret = node;
-        assign_generic_found_exact_match = true;
-      }
-      else if (!assign_generic_found_exact_match && is_assignable(t2, ctrl)) {
-        if (ret)
-          multiple_assignables = true;
-        else
-          ret = node;
-      }
-    } else {
-      if (is_compatible2(t1, t2)) {
-        if (ret)
-          internal_error();
-        ret = node;
-      }
+    if ((assign_generic && is_assignable(t1, t2)) || (!assign_generic && is_compatible2(t1, t2))) {
+      if (ret)
+        internal_error();
+      ret = node;
     }
   }
 
   free(types.data);
 
-  if (multiple_assignables && !assign_generic_found_exact_match)
-    error_tok(tok, "'_Generic' controlling expression assignable to a previous type");
-
   if (ret)
     return ret;
-  if (!def) {
-    if (assign_generic)
-      error_tok(start, "controlling expression not assignable with any association type");
-    else
-      error_tok(start, "controlling type not compatible with any association type");
-  }
+  if (!def)
+    error_tok(start, assign_generic ? "controlling type not assignable to any association type" : "controlling type not compatible with any association type");
   return def;
 }
 
